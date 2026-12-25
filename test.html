@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>英語れんしゅう テスト</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+::selection{background:#ffb347;color:#000}
+body{margin:0;background:#000;color:#fff;font:18px/1.6 "Hiragino Sans",sans-serif;
+  padding:20px 16px calc(40px + env(safe-area-inset-bottom));max-width:560px;margin-inline:auto}
+h1{font-size:22px;margin:0 0 4px}
+h2{font-size:21px;margin:0 0 10px;color:#ffb347}
+section{border-top:1px solid #444;margin-top:26px;padding-top:20px}
+p{margin:8px 0}
+.model{background:#1c1a17;border-radius:14px;padding:14px 16px}
+.ja{font-size:22px;font-weight:700}
+.en{font-size:24px;font-weight:700}
+.kana{font-size:18px;color:#ffd98a}
+button{display:block;width:100%;min-height:72px;margin:12px 0;padding:10px;border:0;border-radius:18px;
+  font:700 22px/1.3 "Hiragino Sans",sans-serif;background:#ffb347;color:#000;touch-action:manipulation}
+button.mic{min-height:104px;font-size:26px}
+button.mic.on{background:#ff6b5e}
+button:focus-visible,input:focus{outline:3px solid #fff;outline-offset:2px}
+.yn{display:flex;gap:12px}
+.yn button{background:#2c2925;color:#fff;border:2px solid #8a8176}
+.yn button[aria-pressed=true]{background:#8fd16a;color:#000;border-color:#8fd16a}
+.yn button.no[aria-pressed=true]{background:#ff6b5e;border-color:#ff6b5e}
+input{width:100%;min-height:64px;font-size:22px;padding:10px 14px;border-radius:14px;border:2px solid #8a8176;
+  background:#1c1a17;color:#fff;caret-color:#ffb347;-webkit-appearance:none}
+.out{min-height:56px}
+.words{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.w{border-radius:12px;padding:6px 12px;border:2px solid;text-align:center;line-height:1.35}
+.w b{display:block;font-size:22px}.w small{font-size:15px}
+.ok{border-color:#8fd16a}.ng{border-color:#ff6b5e}
+.ok i{color:#8fd16a}.ng i{color:#ff8a7f}i{font-style:normal;font-weight:700}
+.warn{color:#ff9d93}
+.sum{font-size:19px}.sum div{padding:6px 0;border-bottom:1px solid #333}
+.dev{font-size:13px;color:#aaa;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<h1>英語れんしゅう テスト</h1>
+<p>1・2・3 を、順番に押してください。</p>
+
+<div class="model">
+  <div class="ja">これは私の作品です。</div>
+  <div class="en" lang="en">This is my artwork.</div>
+  <div class="kana">ディス イズ マイ アートワーク</div>
+</div>
+
+<section>
+  <h2>1　聞く</h2>
+  <button id="slow">▶ ゆっくり</button>
+  <button id="normal">▶ ふつう</button>
+  <p id="ttsMsg" role="status"></p>
+  <p>音は聞こえましたか？</p>
+  <div class="yn"><button id="yes" aria-pressed="false">はい</button><button id="no" class="no" aria-pressed="false">いいえ</button></div>
+  <p id="soundTip" class="warn" hidden>音量を上げてください。消音（マナーモード）も切って、もう一度押してください。</p>
+</section>
+
+<section>
+  <h2>2　話す</h2>
+  <p>ボタンを押してから、上の英語を声に出します。</p>
+  <button id="mic" class="mic">話す</button>
+  <p id="micMsg" role="status"></p>
+  <div id="micOut" class="out"></div>
+</section>
+
+<section>
+  <h2>3　キーボードのマイクで話す</h2>
+  <p>① 下の欄を押す<br>② 地球のマークを長く押して、English（英語）を選ぶ<br>③ キーボードのマイクを押して、英語で話す<br>④「答える」を押す</p>
+  <input id="typed" lang="en" aria-label="英語の答え" placeholder="ここを押す" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+  <button id="check">答える</button>
+  <div id="typeOut" class="out"></div>
+</section>
+
+<section>
+  <h2>結果</h2>
+  <p>ここを画面の写真（スクリーンショット）にして、Claudeに見せてください。</p>
+  <div id="sum" class="sum"></div>
+  <p id="dev" class="dev"></p>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+const MODEL = [['this','ディス'],['is','イズ'],['my','マイ'],['artwork','アートワーク']];
+const TEXT = 'This is my artwork.', JA = 'これは私の作品です。';
+const state = {sound:'まだ', mic:'まだ', key:'まだ'};
+let lastErr = '-';
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+function summary(){
+  $('sum').replaceChildren(...[['1 聞く',state.sound],['2 話す',state.mic],['3 キーボード',state.key]].map(([a,b])=>{
+    const d=document.createElement('div'); d.textContent=a+'：'+b; return d;}));
+  const en = window.speechSynthesis ? speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang)).length : 'none';
+  $('dev').textContent = `調べる用：SR=${SR?'yes':'no'} / err=${lastErr} / voices=${en} / https=${isSecureContext} / home=${!!navigator.standalone} / ${navigator.userAgent}`;
+}
+
+/* ---- 答え合わせ ---- */
+const norm = s => s.toLowerCase().replace(/[’]/g,"'").replace(/art work/g,'artwork').replace(/[^a-z' ]/g,' ').split(/\s+/).filter(Boolean);
+// 語順を保ったまま、お手本のどの単語が言えたかを調べる（最長共通部分列）
+function compare(heard){
+  const a = MODEL.map(m=>m[0]), b = norm(heard), n=a.length, m=b.length;
+  const t = Array.from({length:n+1},()=>Array(m+1).fill(0));
+  for(let i=n-1;i>=0;i--) for(let j=m-1;j>=0;j--) t[i][j] = a[i]===b[j] ? t[i+1][j+1]+1 : Math.max(t[i+1][j],t[i][j+1]);
+  const ok = Array(n).fill(false);
+  for(let i=0,j=0;i<n&&j<m;){ if(a[i]===b[j]){ok[i]=true;i++;j++;} else if(t[i+1][j]>=t[i][j+1]) i++; else j++; }
+  return {ok, all: ok.every(Boolean) && m===n};
+}
+function line(text, cls, lang){const p=document.createElement('p');p.textContent=text;if(cls)p.className=cls;if(lang)p.lang=lang;return p;}
+function show(el, heard){
+  const r = compare(heard);
+  const words = document.createElement('div'); words.className='words';
+  MODEL.forEach(([w,k],i)=>{
+    const d=document.createElement('div'), b=document.createElement('b'), s=document.createElement('small'), m=document.createElement('i');
+    d.className='w '+(r.ok[i]?'ok':'ng'); b.textContent=w; b.lang='en'; s.textContent=k+' '; m.textContent=r.ok[i]?'○':'×';
+    d.append(b,s,m); words.append(d);
+  });
+  el.replaceChildren(line('文字になった英語：'), line(heard,'en','en'),
+    line(r.all?'ぜんぶ合っています。':'お手本とくらべると：'), words, line('お手本の意味：'+JA));
+}
+
+/* ---- 1 読み上げ ---- */
+let utter;
+function speak(rate){
+  if(!window.speechSynthesis){ $('ttsMsg').textContent='このブラウザでは、読み上げが使えません。'; state.sound='使えない'; return summary(); }
+  if(rec) rec.abort();
+  if(speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+  const u = utter = new SpeechSynthesisUtterance(TEXT);
+  u.lang='en-US'; u.rate=rate;
+  const v = speechSynthesis.getVoices().find(v=>/^en[-_]US/i.test(v.lang) && /Samantha/.test(v.name));
+  if(v) u.voice=v;
+  u.onstart = ()=>{ if(utter===u) $('ttsMsg').textContent='読んでいます…'; };
+  u.onend = ()=>{ if(utter===u) $('ttsMsg').textContent='読み終わりました。'; summary(); };
+  u.onerror = e=>{ if(utter!==u || /cancel|interrupt/.test(e.error)) return; lastErr='tts:'+e.error; $('ttsMsg').textContent='読み上げが動きませんでした。もう一度押してください。'; summary(); };
+  speechSynthesis.speak(u);
+}
+$('slow').onclick = ()=>speak(0.5);
+$('normal').onclick = ()=>speak(1);
+function heardSound(yes){
+  state.sound = yes?'聞こえた':'聞こえない';
+  $('yes').setAttribute('aria-pressed',yes); $('no').setAttribute('aria-pressed',!yes);
+  $('soundTip').hidden = yes; summary();
+}
+$('yes').onclick=()=>heardSound(true);
+$('no').onclick=()=>heardSound(false);
+
+/* ---- 2 聞き取り ---- */
+let rec=null;
+const ERR = {
+  'not-allowed':'マイクが使えません。「許可」を押してください。だめなときは、3 を使ってください。',
+  'service-not-allowed':'聞き取りが使えません。iPhoneの「設定」で、音声入力とSiriを入にしてください。だめなときは、3 を使ってください。',
+  'no-speech':'声が聞こえませんでした。もう一度押してください。',
+  'audio-capture':'マイクが見つかりません。3 を使ってください。',
+  'network':'ネットにつながりません。電波を確かめてください。',
+  'language-not-supported':'英語の聞き取りが使えません。3 を使ってください。'
+};
+function micUI(on){ $('mic').classList.toggle('on',on); $('mic').textContent = on?'■ 話し終わったら押す':'話す'; }
+$('mic').onclick = ()=>{
+  if(rec){ rec.stop(); return; }
+  if(!SR){ $('micMsg').textContent='このブラウザでは使えません。3 を使ってください。'; state.mic='使えない'; return summary(); }
+  if(window.speechSynthesis && speechSynthesis.speaking) speechSynthesis.cancel();
+  const r = rec = new SR();
+  let text='', err='', timer;
+  r.lang='en-US'; r.interimResults=true; r.continuous=false; r.maxAlternatives=1;
+  const finish = ()=>{
+    if(rec!==r) return;
+    rec=null; clearTimeout(timer); micUI(false);
+    if(text){ state.mic='文字になった（'+text+'）'; $('micMsg').textContent='聞き取れました。'; show($('micOut'),text); }
+    else if(err==='aborted'){ $('micMsg').textContent='止めました。'; }
+    else { state.mic='文字にならない'; $('micMsg').textContent = ERR[err] || '文字になりませんでした。もう一度押すか、3 を使ってください。'; }
+    summary();
+  };
+  r.onstart = ()=>{ $('micMsg').textContent='聞いています。英語で話してください。'; };
+  r.onresult = e=>{ // 途中の文字も使う：Safariは「確定」が来ないまま終わることがある
+    text = Array.from(e.results, x=>x[0].transcript.trim()).join(' ').trim();
+    $('micOut').replaceChildren(line(text,'en','en'));
+  };
+  r.onerror = e=>{ err=e.error; lastErr='sr:'+e.error; };
+  r.onend = finish;
+  $('micOut').replaceChildren(); $('micMsg').textContent='準備しています…'; micUI(true);
+  // 終わりの合図が来ないときの保険
+  timer = setTimeout(()=>{ if(rec!==r) return; if(!err) lastErr='sr:timeout'; try{r.stop()}catch(_){} setTimeout(()=>{ if(rec===r){ try{r.abort()}catch(_){} finish(); } },2000); },20000);
+  try{ r.start(); }catch(e){ lastErr='sr:'+e.name; finish(); }
+};
+
+/* ---- 3 キーボード ---- */
+function checkTyped(){
+  const v=$('typed').value.trim();
+  if(!v){ $('typeOut').replaceChildren(line('まだ何も入っていません。','warn')); return; }
+  $('typed').blur();
+  state.key='入った（'+v+'）';
+  if(!norm(v).length) $('typeOut').replaceChildren(line('英語が入っていません。地球のマークで English（英語）に変えてください。','warn'));
+  else show($('typeOut'),v);
+  summary();
+}
+$('check').onclick=checkTyped;
+$('typed').onkeydown=e=>{ if(e.key==='Enter' && !e.isComposing) checkTyped(); };
+
+if(window.speechSynthesis) speechSynthesis.onvoiceschanged = summary;
+summary();
+</script>
+</body>
+</html>
